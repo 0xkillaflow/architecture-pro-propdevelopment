@@ -1,0 +1,22 @@
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: podnoprivilege
+spec:
+  crd:
+    spec:
+      names:
+        kind: PodNoPrivilege
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package podnoprivilege
+
+        violation[{"msg": msg}] {
+          spec := input.review.object.spec
+          field := ["containers", "initContainers", "ephemeralContainers"][_]
+          container := object.get(spec, field, [])[_]
+          security := object.get(container, "securityContext", {})
+          security.privileged == true
+          msg := sprintf("Container %q must not set privileged: true", [container.name])
+        }
