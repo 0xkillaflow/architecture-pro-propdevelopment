@@ -1,0 +1,44 @@
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: podsecureidentity
+spec:
+  crd:
+    spec:
+      names:
+        kind: PodSecureIdentity
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package podsecureidentity
+
+        pod_security := object.get(input.review.object.spec, "securityContext", {})
+
+        container[c] {
+          spec := input.review.object.spec
+          field := ["containers", "initContainers", "ephemeralContainers"][_]
+          c := object.get(spec, field, [])[_]
+        }
+
+        violation[{"msg": msg}] {
+          c := container[_]
+          security := object.get(c, "securityContext", {})
+          inherited := object.get(pod_security, "runAsNonRoot", false)
+          object.get(security, "runAsNonRoot", inherited) != true
+          msg := sprintf("Container %q requires runAsNonRoot: true", [c.name])
+        }
+
+        violation[{"msg": msg}] {
+          c := container[_]
+          security := object.get(c, "securityContext", {})
+          inherited := object.get(pod_security, "runAsUser", -1)
+          object.get(security, "runAsUser", inherited) == 0
+          msg := sprintf("Container %q must not run with UID 0", [c.name])
+        }
+
+        violation[{"msg": msg}] {
+          c := container[_]
+          security := object.get(c, "securityContext", {})
+          object.get(security, "readOnlyRootFilesystem", false) != true
+          msg := sprintf("Container %q requires readOnlyRootFilesystem: true", [c.name])
+        }
